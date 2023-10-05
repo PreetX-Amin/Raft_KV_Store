@@ -7,6 +7,7 @@
 #include "../command_marshaler.h"
 #include "raft_rpc.h"
 #include "macros.h"
+#include "server.h"
 
 namespace janus {
 
@@ -15,29 +16,30 @@ RaftCommo::RaftCommo(PollMgr* poll) : Communicator(poll) {
 
 void RaftCommo::SendRequestVote(parid_t par_id,
                                 siteid_t site_id,
-                                uint64_t arg1,
-                                uint64_t arg2) {
+                                uint64_t term,
+                                uint64_t candidateId,
+                                uint64_t lastLogIndex,
+                                uint64_t lastLogTerm,
+                                bool_t &vote_granted,
+                                bool_t &success) {
   /*
    * Example code for sending a single RPC to server at site_id
    * You may modify and use this function or just use it as a reference
    */
+
   auto proxies = rpc_par_proxies_[par_id];
   for (auto& p : proxies) {
     if (p.first == site_id) {
       RaftProxy *proxy = (RaftProxy*) p.second;
       FutureAttr fuattr;
-      fuattr.callback = [](Future* fu) {
-        /* this is a handler that will be invoked when the RPC returns */
-        uint64_t ret1;
-        bool_t vote_granted;
-        /* retrieve RPC return values in order */
-        fu->get_reply() >> ret1;
+      fuattr.callback = [site_id, &vote_granted, &success](Future* fu) {
         fu->get_reply() >> vote_granted;
-        /* process the RPC response here */
+        success = true;
+        // Log_info("receive an rpc: request vote from site %lu: %d", site_id, vote_granted);
       };
-      /* Always use Call_Async(proxy, RPC name, RPC args..., fuattr)
-      * to asynchronously invoke RPCs */
-      Call_Async(proxy, RequestVote, arg1, arg2, fuattr);
+      /* wrap Marshallable in a MarshallDeputy to send over RPC */
+      // Log_info("send an rpc: term: %lu, candidateId: %lu, lastLogIndex: %lu, lastLogTerm: %lu", term, candidateId, lastLogIndex, lastLogTerm);
+      Call_Async(proxy, RequestVote, term, candidateId, lastLogIndex, lastLogTerm, fuattr);
     }
   }
 }
@@ -59,8 +61,12 @@ void RaftCommo::SendAppendEntries(parid_t par_id,
         fu->get_reply() >> followerAppendOK;
       };
       /* wrap Marshallable in a MarshallDeputy to send over RPC */
-      MarshallDeputy md(cmd);
-      Call_Async(proxy, AppendEntries, md, fuattr);
+      if (cmd == nullptr) {
+        Call_Async(proxy, HeartBeat, fuattr);
+      } else {
+        MarshallDeputy md(cmd);
+        // Call_Async(proxy, AppendEntries, md, fuattr);
+      }
     }
   }
 }

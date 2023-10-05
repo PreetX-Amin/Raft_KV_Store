@@ -11,12 +11,36 @@ namespace janus {
 
 #define HEARTBEAT_INTERVAL 100000
 
+struct LogEntries {
+  uint64_t term;
+  uint64_t index;
+  shared_ptr<Marshallable> cmd;
+};
+
 class RaftServer : public TxLogServer {
  public:
    shared_ptr<Persister> persister;
   /* Your data here */
+  /* Persistant State */
+  uint64_t* term_;
+  uint64_t* voted_for_;
+  vector<LogEntries>* log_;
+
+  /* Volatile State */
+  uint64_t commit_index_;
+  uint64_t last_applied_;
+
+  /* Volatile State on Leaders */
+  vector<pair<locid_t, uint64_t>> next_index_;
+  vector<pair<locid_t, uint64_t>> match_index_;
+
+  /*Election variables*/
+  bool recieved_rcp_;
+  bool is_leader_;
 
   /* Your functions here */
+  bool RequestVote();
+  void AppendEntries();
 
   /* do not modify this class below here */
 

@@ -21,19 +21,30 @@ class RaftServiceImpl : public RaftService {
   RaftServer* svr_;
   RaftServiceImpl(TxLogServer* sched);
 
-  RpcHandler(RequestVote, 4,
-             const uint64_t&, arg1,
-             const uint64_t&, arg2,
-             uint64_t*, ret1,
+  RpcHandler(RequestVote, 5,
+             const uint64_t&, term,
+             const uint64_t&, candidateId,
+             const uint64_t&, lastLogIndex,
+             const uint64_t&, lastLogTerm,
              bool_t*, vote_granted) {
-    *ret1 = 0;
     *vote_granted = false;
   }
 
-  RpcHandler(AppendEntries, 2,
-             const MarshallDeputy&, cmd,
-             bool_t*, followerAppendOK) {
-    *followerAppendOK = false;
+  RpcHandler(AppendEntries, 7,
+             const uint64_t&, term,
+             const uint64_t&, prevLogIndex,
+             const uint64_t&, prevLogTerm,
+             const vector<MarshallDeputy>&, entries,
+             const uint64_t&, leaderCommit,
+             uint64_t*, svr_term,
+             bool_t*, success) {
+    *svr_term = 0;
+    *success = false;
+  }
+
+  RpcHandler(HeartBeat, 1,
+             bool_t*, followerResponseOK) {
+    *followerResponseOK = false;
   }
 
   RpcHandler(HelloRpc, 2, const string&, req, string*, res) {

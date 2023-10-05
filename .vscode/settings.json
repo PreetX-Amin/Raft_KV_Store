@@ -75,7 +75,11 @@
     "valarray": "cpp",
     "variant": "cpp",
     "filesystem": "cpp",
-    "any": "cpp"
+    "any": "cpp",
+    "cmake.generator": "Unix Makefiles",
+    "hash_map": "cpp",
+    "hash_set": "cpp",
+    "forward_list": "cpp",
   },
-  "cmake.generator": "Unix Makefiles"
+  "C_Cpp.default.compilerPath": "/usr/bin/clang++"
 }

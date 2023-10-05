@@ -3,6 +3,7 @@
 #include "../__dep__.h"
 #include "../constants.h"
 #include "../communicator.h"
+// #include <vector>
 
 namespace janus {
 
@@ -16,8 +17,12 @@ class RaftCommo : public Communicator {
 
   void SendRequestVote(parid_t par_id,
                        siteid_t site_id,
-                       uint64_t arg1,
-                       uint64_t arg2);
+                       uint64_t term,
+                       uint64_t candidateId,
+                       uint64_t lastLogIndex,
+                       uint64_t lastLogTerm,
+                       bool_t &vote_granted,
+                       bool_t &success);
 
   void SendAppendEntries(parid_t par_id,
                          siteid_t site_id,
