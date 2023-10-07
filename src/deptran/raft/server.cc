@@ -124,7 +124,6 @@ bool RaftServer::Start(shared_ptr<Marshallable> &cmd,
 
 void RaftServer::GetState(bool *is_leader, uint64_t *term) {
   /* Your code here. This function can be called from another OS thread. */
-  // Log_info("is leader: %d, term: %lu", *this->is_leader_, *this->term_);
   if (*this->is_leader_) {
     usleep(HEARTBEAT_INTERVAL);
   }
