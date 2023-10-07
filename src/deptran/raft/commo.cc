@@ -46,7 +46,14 @@ void RaftCommo::SendRequestVote(parid_t par_id,
 
 void RaftCommo::SendAppendEntries(parid_t par_id,
                                   siteid_t site_id,
-                                  shared_ptr<Marshallable> cmd) {
+                                  uint64_t term,
+                                  uint64_t prevLogIndex,
+                                  uint64_t prevLogTerm,
+                                  const vector<MarshallDeputy>& entries,
+                                  const vector<uint64_t>& entry_terms,
+                                  uint64_t leaderCommit,
+                                  uint64_t& svr_term, 
+                                  bool_t& success) {
   /*
    * More example code for sending a single RPC to server at site_id
    * You may modify and use this function or just use it as a reference
@@ -56,17 +63,12 @@ void RaftCommo::SendAppendEntries(parid_t par_id,
     if (p.first == site_id) {
       RaftProxy *proxy = (RaftProxy*) p.second;
       FutureAttr fuattr;
-      fuattr.callback = [](Future* fu) {
-        bool_t followerAppendOK;
-        fu->get_reply() >> followerAppendOK;
+      fuattr.callback = [&svr_term, &success](Future* fu) {
+        fu->get_reply() >> svr_term;
+        fu->get_reply() >> success;
       };
       /* wrap Marshallable in a MarshallDeputy to send over RPC */
-      if (cmd == nullptr) {
-        Call_Async(proxy, HeartBeat, fuattr);
-      } else {
-        MarshallDeputy md(cmd);
-        // Call_Async(proxy, AppendEntries, md, fuattr);
-      }
+      Call_Async(proxy, AppendEntries, term, prevLogIndex, prevLogTerm, entries, entry_terms, leaderCommit, fuattr);
     }
   }
 }

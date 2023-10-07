@@ -30,21 +30,17 @@ class RaftServiceImpl : public RaftService {
     *vote_granted = false;
   }
 
-  RpcHandler(AppendEntries, 7,
+  RpcHandler(AppendEntries, 8,
              const uint64_t&, term,
              const uint64_t&, prevLogIndex,
              const uint64_t&, prevLogTerm,
              const vector<MarshallDeputy>&, entries,
+             const vector<uint64_t>&, entry_terms,
              const uint64_t&, leaderCommit,
              uint64_t*, svr_term,
              bool_t*, success) {
     *svr_term = 0;
     *success = false;
-  }
-
-  RpcHandler(HeartBeat, 1,
-             bool_t*, followerResponseOK) {
-    *followerResponseOK = false;
   }
 
   RpcHandler(HelloRpc, 2, const string&, req, string*, res) {

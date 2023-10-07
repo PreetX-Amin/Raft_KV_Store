@@ -46,3 +46,4 @@ profile-results/
 /results
 cmake-build*
 .cache*
+*.png

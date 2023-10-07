@@ -3,9 +3,16 @@
 #include "../__dep__.h"
 #include "../constants.h"
 #include "../communicator.h"
+// #include "server.h"
 // #include <vector>
 
 namespace janus {
+
+// struct LogEntries {
+//   uint64_t term;
+//   uint64_t index;
+//   shared_ptr<Marshallable> cmd;
+// };
 
 class TxData;
 
@@ -26,7 +33,14 @@ class RaftCommo : public Communicator {
 
   void SendAppendEntries(parid_t par_id,
                          siteid_t site_id,
-                         shared_ptr<Marshallable> cmd);
+                         uint64_t term,
+                         uint64_t prevLogIndex,
+                         uint64_t prevLogTerm,
+                         const vector<MarshallDeputy>& entries,
+                         const vector<uint64_t>& entry_terms,
+                         uint64_t leaderCommit,
+                         uint64_t& svr_term,
+                         bool_t& success);
 
   shared_ptr<IntEvent> 
   SendString(parid_t par_id, siteid_t site_id, const string& msg, string* res);
