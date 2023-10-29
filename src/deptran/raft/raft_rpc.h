@@ -10,9 +10,9 @@ namespace janus {
 class RaftService: public rrr::Service {
 public:
     enum {
-        REQUESTVOTE = 0x25f32e04,
-        APPENDENTRIES = 0x3a357f7b,
-        HELLORPC = 0x348520b6,
+        REQUESTVOTE = 0x1664dd8d,
+        APPENDENTRIES = 0x3703c563,
+        HELLORPC = 0x4ee4a6ac,
     };
     int __reg_to__(rrr::Server* svr) {
         int ret = 0;

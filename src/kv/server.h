@@ -53,6 +53,8 @@ class KvServer {
   KvServer(uint64_t maxraftstate) ;
   ~KvServer() ;
   /* add your variables here */
+  map<string, string> kv_map_;
+  map<uint64_t, shared_ptr<IntEvent>> op_id_event_map_;
 
   RaftServer& GetRaftServer() {
     auto p = dynamic_pointer_cast<RaftServer>(sp_log_svr_);
