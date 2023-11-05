@@ -11,15 +11,79 @@ namespace janus {
 
 #define HEARTBEAT_INTERVAL 100000
 
+class RaftServerStateMarshallable : public Marshallable {
+ public:
+  RaftServerStateMarshallable() : Marshallable(MarshallDeputy::CMD_STATE) {} 
+  vector<string> data_{};
+  Marshal& ToMarshal(Marshal& m) const override {
+    int32_t sz = data_.size();
+    m << sz;
+    for (auto& str : data_) {
+      m << str;
+    }
+    return m;
+  }
+
+  Marshal& FromMarshal(Marshal& m) override {
+    int32_t sz;
+    m >> sz;
+    data_.resize(sz, "");
+    for (auto& str : data_) {
+      string s;
+      m >> s;
+      Log_debug(s.c_str());
+      str = s;
+    }
+    return m;
+  }
+};
+
+class RaftLogMarshallable : public Marshallable {
+ public:
+  RaftLogMarshallable() : Marshallable(MarshallDeputy::UNKNOWN) {} 
+  // vector<string> data_{};
+  shared_ptr<Marshallable> cmd = nullptr;
+  uint64_t term = (uint64_t)NULL;
+  uint64_t index= (uint64_t)NULL;
+
+  Marshal& ToMarshal(Marshal& m) const override {
+    cmd->ToMarshal(m);
+    m << term;
+    m << index;
+    // int32_t sz = data_.size();
+    // m << sz;
+    // for (auto& str : data_) {
+    //   m << str;
+    // }
+    return m;
+  }
+
+  Marshal& FromMarshal(Marshal& m) override {
+    m >> index;
+    m >> term;
+    cmd->FromMarshal(m);
+    // int32_t sz;
+    // m >> sz;
+    // data_.resize(sz, "");
+    // for (auto& str : data_) {
+    //   string s;
+    //   m >> s;
+    //   Log_debug(s.c_str());
+    //   str = s;
+    // }
+    return m;
+  }
+};
+
 class RaftServer : public TxLogServer {
  public:
    shared_ptr<Persister> persister;
   /* Your data here */
   /* Persistant State */
-  uint64_t* term_;
-  uint64_t* voted_for_;
-  vector<MarshallDeputy*>* log_;
-  vector<uint64_t>* log_terms_;
+  uint64_t term_;
+  uint64_t voted_for_;
+  vector<MarshallDeputy> log_;
+  vector<uint64_t> log_terms_;
 
   /* Volatile State */
   uint64_t commit_index_;
@@ -31,7 +95,7 @@ class RaftServer : public TxLogServer {
 
   /*Election variables*/
   bool recieved_rcp_;
-  bool* is_leader_;
+  bool is_leader_;
 
   /* Your functions here */
   bool RequestVote();

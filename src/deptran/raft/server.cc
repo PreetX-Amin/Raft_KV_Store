@@ -10,6 +10,18 @@
 
 namespace janus {
 
+static int volatile x1 =
+    MarshallDeputy::RegInitializer(MarshallDeputy::CMD_STATE ,
+                                     [] () -> Marshallable* {
+                                       return new RaftServerStateMarshallable;
+                                     });
+
+static int volatile x2 =
+    MarshallDeputy::RegInitializer(MarshallDeputy::UNKNOWN ,
+                                     [] () -> Marshallable* {
+                                       return new RaftLogMarshallable;
+                                     });
+
 RaftServer::RaftServer(Frame * frame, shared_ptr<Persister> persister_) {
   frame_ = frame ;
   persister = persister_;
@@ -19,13 +31,16 @@ RaftServer::RaftServer(Frame * frame, shared_ptr<Persister> persister_) {
   std::lock_guard<std::recursive_mutex> lock(mtx_);
   
   /* Persistant State */
-  term_ = new uint64_t(0);
-  voted_for_ = new uint64_t(0);
-  *voted_for_ = (uint64_t)NULL;
-  log_ = new vector<MarshallDeputy*>();
-  log_->push_back(nullptr);
-  log_terms_ = new vector<uint64_t>();
-  log_terms_->push_back(0);
+  term_ = 0;
+  voted_for_ = (uint64_t)NULL;
+  log_ = vector<MarshallDeputy>();
+  auto cmd = std::make_shared<TpcCommitCommand>();
+  auto cmd_ptr = dynamic_pointer_cast<Marshallable>(cmd);
+  MarshallDeputy new_entry = MarshallDeputy(cmd_ptr);
+  new_entry.sp_data_ = nullptr;
+  log_.push_back(new_entry);
+  log_terms_ = vector<uint64_t>();
+  log_terms_.push_back(0);
 
   /* Volatile State */
   commit_index_ = 0;
@@ -37,15 +52,15 @@ RaftServer::RaftServer(Frame * frame, shared_ptr<Persister> persister_) {
 
   /*Election variables*/
   recieved_rcp_ = false;
-  is_leader_ = new bool(false);
+  is_leader_ = bool(false);
 }
 
 RaftServer::~RaftServer() {
   /* Your code here for server teardown */
-  std::lock_guard<std::recursive_mutex> lock(mtx_);
-  delete term_;
-  delete voted_for_;
-  delete[] log_;
+  // std::lock_guard<std::recursive_mutex> lock(mtx_);
+  // delete term_;
+  // delete voted_for_;
+  // delete[] log_;
 }
 
 void RaftServer::Setup() {
@@ -60,7 +75,7 @@ void RaftServer::Setup() {
   Coroutine::CreateRun([this](){
     /*Emplement election timeout*/
     while(true) {
-      if (*this->is_leader_) {
+      if (this->is_leader_) {
         this->AppendEntries();
         // Coroutine::Sleep(HEARTBEAT_INTERVAL);
         continue;
@@ -73,14 +88,14 @@ void RaftServer::Setup() {
         // if(this->loc_id_!=0) continue;
         // Log_info("%d start election", this->loc_id_);
         if(this->RequestVote() && !this->recieved_rcp_) {
-          *this->is_leader_ = true;
+          this->is_leader_ = true;
           this->next_index_.clear();
           this->match_index_.clear();
           for (auto p : this->commo()->rpc_par_proxies_[0]) {
             if (p.first == this->loc_id_) {
               continue;
             }
-            this->next_index_[p.first] = this->log_->size();
+            this->next_index_[p.first] = this->log_.size();
             this->match_index_[p.first] = 0;
           }
           // Log_info("%d become leader", this->loc_id_);
@@ -103,6 +118,7 @@ void RaftServer::Persist() {
 
 void RaftServer::ReadPersist() {
   /* Your code here for reading persisted raft state */
+  this->persister->ReadRaftState();
 }
 
 bool RaftServer::Start(shared_ptr<Marshallable> &cmd,
@@ -110,22 +126,22 @@ bool RaftServer::Start(shared_ptr<Marshallable> &cmd,
                        uint64_t *term) {
   /* Your code here. This function can be called from another OS thread. */
   std::lock_guard<std::recursive_mutex> lock(mtx_);
-  if (!*is_leader_) {
+  if (!is_leader_) {
     return false;
   }
 
-  MarshallDeputy* new_entry = new MarshallDeputy(cmd);
-  this->log_->push_back(new_entry);
-  this->log_terms_->push_back(*this->term_);
-  *index = log_->size()-1;
-  *term = *this->term_;
+  MarshallDeputy new_entry = MarshallDeputy(cmd);
+  this->log_.push_back(new_entry);
+  this->log_terms_.push_back(this->term_);
+  *index = log_.size()-1;
+  *term = this->term_;
   return true;
 }
 
 void RaftServer::GetState(bool *is_leader, uint64_t *term) {
   /* Your code here. This function can be called from another OS thread. */
-  *is_leader = *this->is_leader_;
-  *term = *this->term_;
+  *is_leader = this->is_leader_;
+  *term = this->term_;
   return;
 }
 
@@ -141,31 +157,31 @@ void RaftServer::AppendEntries() {
 
     Coroutine::CreateRun([this, p](){
       uint64_t prevLogIndex = this->next_index_[p.first] - 1;
-      uint64_t prevLogTerm = (*this->log_terms_)[prevLogIndex];
+      uint64_t prevLogTerm = (this->log_terms_)[prevLogIndex];
       
       uint64_t leaderCommit = this->commit_index_;
-      uint64_t term = *this->term_;
+      uint64_t term = this->term_;
       bool_t success = false;
-      if (prevLogIndex + 1 == this->log_->size()) {
-        commo()->SendAppendEntries(0, p.first, *term_, prevLogIndex, prevLogTerm, vector<MarshallDeputy>(), vector<uint64_t>(), leaderCommit, term, success);
+      if (prevLogIndex + 1 == this->log_.size()) {
+        commo()->SendAppendEntries(0, p.first, term_, prevLogIndex, prevLogTerm, vector<MarshallDeputy>(), vector<uint64_t>(), leaderCommit, term, success);
         Coroutine::Sleep(HEARTBEAT_INTERVAL);
-        if (term > *term_) {
-          *this->term_ = term;
-          *this->is_leader_ = false;
+        if (term > term_) {
+          this->term_ = term;
+          this->is_leader_ = false;
         }
         return;
       }
       vector<MarshallDeputy> entries = vector<MarshallDeputy>();
-      for (int i=prevLogIndex+1; i<this->log_->size(); i++) {
-        entries.push_back(*(*this->log_)[i]);
+      for (int i=prevLogIndex+1; i<this->log_.size(); i++) {
+        entries.push_back((this->log_)[i]);
       }
-      vector<uint64_t> entry_terms = vector<uint64_t>(this->log_terms_->begin()+prevLogIndex+1, this->log_terms_->end());
+      vector<uint64_t> entry_terms = vector<uint64_t>(this->log_terms_.begin()+prevLogIndex+1, this->log_terms_.end());
       // Log_info("send an rpc: append entries");
-      commo()->SendAppendEntries(0, p.first, *term_, prevLogIndex, prevLogTerm, entries, entry_terms, leaderCommit, term, success);
+      commo()->SendAppendEntries(0, p.first, term_, prevLogIndex, prevLogTerm, entries, entry_terms, leaderCommit, term, success);
       Coroutine::Sleep(HEARTBEAT_INTERVAL);
-      if (term > *term_) {
-        *this->term_ = term;
-        *this->is_leader_ = false;
+      if (term > term_) {
+        this->term_ = term;
+        this->is_leader_ = false;
         return;
       }
       if (success) {
@@ -179,7 +195,7 @@ void RaftServer::AppendEntries() {
   }  
   Coroutine::Sleep(HEARTBEAT_INTERVAL);
   // Log_info("count: %d", count);
-  for (int N=this->commit_index_+1; N<this->log_->size(); N++) {
+  for (int N=this->commit_index_+1; N<this->log_.size(); N++) {
     int count = 0;
     for (auto p : proxies) {
       if (p.first == loc_id_) {
@@ -199,9 +215,9 @@ void RaftServer::AppendEntries() {
     auto old_last_applied = this->last_applied_;
     this->last_applied_ = this->commit_index_;
     for (int i=old_last_applied+1; i<=this->last_applied_; i++) {
-      if((*this->log_)[i]==nullptr) continue;
-      if ((*this->log_)[i]->sp_data_!=nullptr) {
-        this->app_next_(*(*this->log_)[i]->sp_data_);
+      // if((this->log_)[i]==nullptr) continue;
+      if ((this->log_)[i].sp_data_!=nullptr) {
+        this->app_next_(*(this->log_)[i].sp_data_);
       }
     }
   }
@@ -211,11 +227,11 @@ bool RaftServer::RequestVote() {
   /* Your code here. This function can be called from another OS thread. */
   std::lock_guard<std::recursive_mutex> lock(mtx_);
   // Log_info("RequestVote");
-  uint64_t lastLogIndex = log_->size()-1;
-  uint64_t lastLogTerm = (*log_terms_)[lastLogIndex];
+  uint64_t lastLogIndex = log_.size()-1;
+  uint64_t lastLogTerm = (log_terms_)[lastLogIndex];
   uint64_t candidateId = loc_id_;
-  *this->voted_for_ = candidateId;
-  *this->term_ += 1;
+  this->voted_for_ = candidateId;
+  this->term_ += 1;
   uint64_t vote_count = 0;
   auto proxies = commo()->rpc_par_proxies_[0];
   // Log_info("term: %lu, candidateId: %lu, lastLogIndex: %lu, lastLogTerm: %lu", *this->term_, candidateId, lastLogIndex, lastLogTerm);
@@ -231,7 +247,7 @@ bool RaftServer::RequestVote() {
       bool_t success = false;
       // Log_info("send an rpc: request vote to site %lu", p.first);
       for (int i=0; i<2; i++) {
-        commo()->SendRequestVote(0, p.first, *this->term_, candidateId, lastLogIndex, lastLogTerm, vote_granted, success);
+        commo()->SendRequestVote(0, p.first, this->term_, candidateId, lastLogIndex, lastLogTerm, vote_granted, success);
         Coroutine::Sleep(5*HEARTBEAT_INTERVAL);
         if(success) break;
       }
