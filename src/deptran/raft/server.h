@@ -14,65 +14,14 @@ namespace janus {
 class RaftServerStateMarshallable : public Marshallable {
  public:
   RaftServerStateMarshallable() : Marshallable(MarshallDeputy::CMD_STATE) {} 
-  vector<string> data_{};
-  Marshal& ToMarshal(Marshal& m) const override {
-    int32_t sz = data_.size();
-    m << sz;
-    for (auto& str : data_) {
-      m << str;
-    }
-    return m;
-  }
-
-  Marshal& FromMarshal(Marshal& m) override {
-    int32_t sz;
-    m >> sz;
-    data_.resize(sz, "");
-    for (auto& str : data_) {
-      string s;
-      m >> s;
-      Log_debug(s.c_str());
-      str = s;
-    }
-    return m;
-  }
-};
-
-class RaftLogMarshallable : public Marshallable {
- public:
-  RaftLogMarshallable() : Marshallable(MarshallDeputy::UNKNOWN) {} 
-  // vector<string> data_{};
-  shared_ptr<Marshallable> cmd = nullptr;
-  uint64_t term = (uint64_t)NULL;
-  uint64_t index= (uint64_t)NULL;
-
-  Marshal& ToMarshal(Marshal& m) const override {
-    cmd->ToMarshal(m);
-    m << term;
-    m << index;
-    // int32_t sz = data_.size();
-    // m << sz;
-    // for (auto& str : data_) {
-    //   m << str;
-    // }
-    return m;
-  }
-
-  Marshal& FromMarshal(Marshal& m) override {
-    m >> index;
-    m >> term;
-    cmd->FromMarshal(m);
-    // int32_t sz;
-    // m >> sz;
-    // data_.resize(sz, "");
-    // for (auto& str : data_) {
-    //   string s;
-    //   m >> s;
-    //   Log_debug(s.c_str());
-    //   str = s;
-    // }
-    return m;
-  }
+  uint64_t term_=uint64_t(NULL);
+  uint64_t voted_for_=uint64_t(NULL);
+  uint64_t last_applied_=0;
+  vector<MarshallDeputy> log_{};
+  vector<uint64_t> log_terms_{};
+  // vector<uint64_t> log_indexes_{};
+  Marshal& ToMarshal(Marshal& m) const override;
+  Marshal& FromMarshal(Marshal& m) override;
 };
 
 class RaftServer : public TxLogServer {
@@ -84,6 +33,7 @@ class RaftServer : public TxLogServer {
   uint64_t voted_for_;
   vector<MarshallDeputy> log_;
   vector<uint64_t> log_terms_;
+  vector<uint64_t> log_indexes_;
 
   /* Volatile State */
   uint64_t commit_index_;
@@ -93,9 +43,12 @@ class RaftServer : public TxLogServer {
   map<locid_t, uint64_t> next_index_;
   map<locid_t, uint64_t> match_index_;
 
-  /*Election variables*/
+  /* Election variables */
   bool recieved_rcp_;
   bool is_leader_;
+
+  /* Shutdown Flag */
+  bool shutdown_;
 
   /* Your functions here */
   bool RequestVote();
