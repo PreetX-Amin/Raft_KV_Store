@@ -47,3 +47,4 @@ profile-results/
 cmake-build*
 .cache*
 *.png
+debug_log.txt

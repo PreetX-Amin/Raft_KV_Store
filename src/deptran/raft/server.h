@@ -17,8 +17,23 @@ class RaftServerStateMarshallable : public Marshallable {
   uint64_t term_=uint64_t(NULL);
   uint64_t voted_for_=uint64_t(NULL);
   uint64_t last_applied_=0;
+  uint64_t ss_term_=uint64_t(NULL);
+  uint64_t ss_index_=uint64_t(NULL);
   vector<MarshallDeputy> log_{};
   vector<uint64_t> log_terms_{};
+  // vector<uint64_t> log_indexes_{};
+  Marshal& ToMarshal(Marshal& m) const override;
+  Marshal& FromMarshal(Marshal& m) override;
+};
+
+class RaftSnapShotMarshallable : public Marshallable {
+ public:
+  RaftSnapShotMarshallable() : Marshallable(MarshallDeputy::CMD_SNAPSHOT) {} 
+  uint64_t ss_term_=uint64_t(NULL);
+  uint64_t ss_index_=uint64_t(NULL);
+  vector<string> keys{};
+  vector<string> values{};
+  vector<uint64_t> oid_vec{};
   // vector<uint64_t> log_indexes_{};
   Marshal& ToMarshal(Marshal& m) const override;
   Marshal& FromMarshal(Marshal& m) override;
@@ -38,6 +53,8 @@ class RaftServer : public TxLogServer {
   /* Volatile State */
   uint64_t commit_index_;
   uint64_t last_applied_;
+  uint64_t ss_term_;
+  uint64_t ss_index_;
 
   /* Volatile State on Leaders */
   map<locid_t, uint64_t> next_index_;
@@ -64,6 +81,7 @@ class RaftServer : public TxLogServer {
   void GetState(bool *is_leader, uint64_t *term);
   void Persist();
   void ReadPersist();
+  void SaveStateAndSnapshot(vector<string> keys, vector<string> values, vector<uint64_t> oid_vec, uint64_t last_applied);
 
  private:
   bool disconnected_ = false;

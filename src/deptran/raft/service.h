@@ -30,6 +30,14 @@ class RaftServiceImpl : public RaftService {
     *vote_granted = false;
   }
 
+  RpcHandler(DryRun, 4,
+             const uint64_t&, term,
+             const uint64_t&, lastLogIndex,
+             const uint64_t&, lastLogTerm,
+             bool_t*, vote_granted) {
+    *vote_granted = false;
+  }
+
   RpcHandler(AppendEntries, 8,
              const uint64_t&, term,
              const uint64_t&, prevLogIndex,
@@ -37,6 +45,17 @@ class RaftServiceImpl : public RaftService {
              const vector<MarshallDeputy>&, entries,
              const vector<uint64_t>&, entry_terms,
              const uint64_t&, leaderCommit,
+             uint64_t*, svr_term,
+             bool_t*, success) {
+    *svr_term = 0;
+    *success = false;
+  }
+
+  RpcHandler(InstallSnapshot, 6,
+             const uint64_t&, term,
+             const uint64_t&, lastIncludedIndex,
+             const uint64_t&, lastIncludedTerm,
+             const MarshallDeputy&, snapshot,
              uint64_t*, svr_term,
              bool_t*, success) {
     *svr_term = 0;

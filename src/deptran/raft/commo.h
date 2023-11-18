@@ -22,6 +22,14 @@ class RaftCommo : public Communicator {
   RaftCommo() = delete;
   RaftCommo(PollMgr*);
 
+  void SendDryRun(parid_t par_id,
+                  siteid_t site_id,
+                  uint64_t term,
+                  uint64_t lastLogIndex,
+                  uint64_t lastLogTerm,
+                  bool_t &vote_granted,
+                  bool_t &success);
+
   void SendRequestVote(parid_t par_id,
                        siteid_t site_id,
                        uint64_t term,
@@ -41,6 +49,15 @@ class RaftCommo : public Communicator {
                          uint64_t leaderCommit,
                          uint64_t& svr_term,
                          bool_t& success);
+
+  void SendInstallSnapshot(parid_t par_id,
+                           siteid_t site_id,
+                           uint64_t term,
+                           uint64_t lastIncludedIndex,
+                           uint64_t lastIncludedTerm,
+                           const MarshallDeputy& snapshot,
+                           uint64_t& svr_term,
+                           bool_t& success);
 
   shared_ptr<IntEvent> 
   SendString(parid_t par_id, siteid_t site_id, const string& msg, string* res);

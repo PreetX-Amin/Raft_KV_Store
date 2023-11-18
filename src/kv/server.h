@@ -18,27 +18,8 @@ class MultiStringMarshallable : public Marshallable {
  public:
   MultiStringMarshallable() : Marshallable(MarshallDeputy::CMD_MULTI_STRING) {} 
   vector<string> data_{};
-  Marshal& ToMarshal(Marshal& m) const override {
-    int32_t sz = data_.size();
-    m << sz;
-    for (auto& str : data_) {
-      m << str;
-    }
-    return m;
-  }
-
-  Marshal& FromMarshal(Marshal& m) override {
-    int32_t sz;
-    m >> sz;
-    data_.resize(sz, "");
-    for (auto& str : data_) {
-      string s;
-      m >> s;
-      Log_debug(s.c_str());
-      str = s;
-    }
-    return m;
-  }
+  Marshal& ToMarshal(Marshal& m) const override;
+  Marshal& FromMarshal(Marshal& m) override;
 };
 
 class KvClient;
@@ -55,6 +36,10 @@ class KvServer {
   /* add your variables here */
   map<string, string> kv_map_;
   map<uint64_t, shared_ptr<IntEvent>> op_id_event_map_;
+  vector<uint64_t> op_id_vec_;
+  // bool put_flag_;
+  // bool append_flag_;
+  // bool get_flag_;
 
   RaftServer& GetRaftServer() {
     auto p = dynamic_pointer_cast<RaftServer>(sp_log_svr_);
@@ -63,6 +48,8 @@ class KvServer {
   }
 
   int64_t GetNextOpId();
+
+  void SaveSnapShot();
 
   int Put(const uint64_t& op_id,
           const string& k,
