@@ -3,6 +3,7 @@
 
 #include "../deptran/__dep__.h"
 #include "shardkv_rpc.h"
+#include "../shardmaster/service.h"
 
 namespace janus {
 
@@ -10,15 +11,18 @@ class Communicator;
 class ShardKvClient {
  public: 
   Communicator* commo_ = nullptr;
-  int leader_idx_ = 0; 
+  int leader_idx_ = 0;
+  int shard_group_ = 0;
   uint32_t cli_id_{UINT32_MAX};
   uint64_t counter_{0};
 
   ShardKvProxy& Proxy(siteid_t site_id);
+  ShardMasterProxy& MasterProxy(siteid_t site_id);
   int Op(function<int(uint32_t*)>);
   int Put(const string& k, const string& v);
   int Get(const string& k, string* v);
   int Append(const string& k, const string& v);
+  int GetShardGroup(uint64_t shard);
 
   uint64_t GetNextOpId() {
     verify(cli_id_ != UINT32_MAX);

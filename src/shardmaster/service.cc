@@ -1,31 +1,272 @@
 
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
+#include <boost/serialization/vector.hpp>
+#include <boost/serialization/map.hpp>
 #include "service.h"
 #include "client.h"
 #include "../kv/server.h"
+
+string ShardConfig::Save() {
+  std::ostringstream archive_ostream;
+  boost::archive::text_oarchive oarchive(archive_ostream);
+  oarchive << *this;
+  return archive_ostream.str();
+}
+
+void ShardConfig::Load(const string& s) {
+  std::istringstream archive_istream(s);
+  boost::archive::text_iarchive iarchive(archive_istream);
+  iarchive >> *this;
+}
 
 namespace janus {
 
 void ShardMasterServiceImpl::Join(const map<uint32_t, std::vector<uint32_t>>& gid_server_map, uint32_t* ret, rrr::DeferredReply* defer) {
   // your code here
+  config_number_++;
+  int config_no = config_number_;
+  ShardConfig config = configs_.rbegin()->second;
+  config.number = config_no;
+  map<uint32_t, std::vector<uint32_t>> new_gid_server_map = gid_server_map;
+  for (auto& gid_server_pair : config.group_servers_map_) {
+    uint32_t gid = gid_server_pair.first;
+    if (new_gid_server_map.find(gid) != new_gid_server_map.end()) {
+      new_gid_server_map.erase(gid);
+    }
+  }
+
+  int prev_group_num = config.group_servers_map_.size();
+  int total_shard = 10;
+  int shard_per_group = total_shard / (prev_group_num + new_gid_server_map.size());
+  int shard_left = total_shard % (prev_group_num + new_gid_server_map.size());
+  
+  for (auto& gid_server_pair : config.group_servers_map_) {
+    uint32_t gid = gid_server_pair.first;
+    int shard_num = shard_per_group;
+    if (shard_left > 0) {
+      shard_num++;
+      shard_left--;
+    }
+    for (auto& shard_gid_pair : config.shard_group_map_) {
+      if (shard_gid_pair.second == gid) {
+        if (shard_num > 0) {
+          shard_num--;
+        }
+        else {
+          config.shard_group_map_[shard_gid_pair.first] = 0;
+        }
+      }
+    }
+  }
+
+  for (auto& gid_server_pair : new_gid_server_map) {
+    uint32_t gid = gid_server_pair.first;
+    int shard_num = shard_per_group;
+    if (shard_left > 0) {
+      shard_num++;
+      shard_left--;
+    }
+    for (int i = 1; i < total_shard+1; i++) {
+      if (shard_num > 0 && config.shard_group_map_[i] == 0) {
+        config.shard_group_map_[i] = gid;
+        shard_num--;
+      }
+    }
+    // Log_debug("gid %d shard_num %d", gid, shard_num);
+    verify(shard_num == 0);
+  }
+
+  for (auto& gid_server_pair : new_gid_server_map) {
+    // Log_debug("gid %d", gid_server_pair.first);
+    config.group_servers_map_[gid_server_pair.first] = gid_server_pair.second;
+  }
+
+  bool is_leader;
+  uint64_t term, index;
+
+  auto cmd = std::make_shared<MultiStringMarshallable>();
+  cmd->data_.push_back("config");
+  cmd->data_.push_back(config.Save());
+
+  auto cmd_ptr = dynamic_pointer_cast<Marshallable>(cmd);
+  is_leader = GetRaftServer().Start(cmd_ptr, &index, &term);
+  
+  if (!is_leader) {
+    *ret = KV_NOTLEADER;
+    defer->reply();
+    return;
+  }
+
+  auto ev = Reactor::CreateSpEvent<IntEvent>();
+  outstanding_requests_[to_string(config_no)] = ev;
+  ev->Wait(SM_TIMEOUT);
+
+  if (ev->status_ == Event::TIMEOUT) {
+    outstanding_requests_.erase(to_string(config_no));
+    *ret = KV_TIMEOUT;
+    defer->reply();
+    return;
+  }
+
+  outstanding_requests_.erase(to_string(config_no));
+  *ret = KV_SUCCESS;
   defer->reply();
 }
 void ShardMasterServiceImpl::Leave(const std::vector<uint32_t>& gids, uint32_t* ret, rrr::DeferredReply* defer) {
   // your code here
+  config_number_++;
+  int config_no = config_number_;
+  ShardConfig config = configs_.rbegin()->second;
+  config.number = config_no;
+  for (auto& gid : gids) {
+    config.group_servers_map_.erase(gid);
+    for (auto& shard_gid_pair : config.shard_group_map_) {
+      if (shard_gid_pair.second == gid) {
+        config.shard_group_map_[shard_gid_pair.first] = 0;
+      }
+    }
+  }
+  // shard rebalance with minimum transfers
+  int total_shard = 10;
+  int shard_per_group = total_shard / config.group_servers_map_.size();
+  int shard_left = total_shard % config.group_servers_map_.size();
+  for (auto& gid_server_pair : config.group_servers_map_) {
+    uint32_t gid = gid_server_pair.first;
+    int shard_num = shard_per_group;
+    if (shard_left > 0) {
+      shard_num++;
+      shard_left--;
+    }
+    for (auto& shard_gid_pair : config.shard_group_map_) {
+      if (shard_gid_pair.second == gid) {
+        if (shard_num > 0) {
+          shard_num--;
+        }
+      }
+    }
+    for (int i = 1; i < total_shard+1; i++) {
+      if (shard_num > 0 && config.shard_group_map_[i] == 0) {
+        config.shard_group_map_[i] = gid;
+        shard_num--;
+      }
+    }
+    Log_debug("gid %d shard_num %d", gid, shard_num);
+    verify(shard_num == 0);
+  }
+
+  bool is_leader;
+  uint64_t term, index;
+
+  auto cmd = std::make_shared<MultiStringMarshallable>();
+  cmd->data_.push_back("config");
+  cmd->data_.push_back(config.Save());
+
+  auto cmd_ptr = dynamic_pointer_cast<Marshallable>(cmd);
+  is_leader = GetRaftServer().Start(cmd_ptr, &index, &term);
+
+  if (!is_leader) {
+    *ret = KV_NOTLEADER;
+    defer->reply();
+    return;
+  }
+
+  auto ev = Reactor::CreateSpEvent<IntEvent>();
+  outstanding_requests_[to_string(config_no)] = ev;
+  ev->Wait(SM_TIMEOUT);
+
+  if (ev->status_ == Event::TIMEOUT) {
+    outstanding_requests_.erase(to_string(config_no));
+    *ret = KV_TIMEOUT;
+    defer->reply();
+    return;
+  }
+
+  outstanding_requests_.erase(to_string(config_no));
+  *ret = KV_SUCCESS;
   defer->reply();
 }
 void ShardMasterServiceImpl::Move(const int32_t& shard, const uint32_t& gid, uint32_t* ret, rrr::DeferredReply* defer) {
   // your code here
+  config_number_++;
+  int config_no = config_number_;
+  ShardConfig config = configs_.rbegin()->second;
+  config.number = config_no;
+  config.shard_group_map_[shard] = gid;
+
+  bool is_leader;
+  uint64_t term, index;
+
+  auto cmd = std::make_shared<MultiStringMarshallable>();
+  cmd->data_.push_back("config");
+  cmd->data_.push_back(config.Save());
+
+  auto cmd_ptr = dynamic_pointer_cast<Marshallable>(cmd);
+  is_leader = GetRaftServer().Start(cmd_ptr, &index, &term);
+
+  if (!is_leader) {
+    *ret = KV_NOTLEADER;
+    defer->reply();
+    return;
+  }
+
+  auto ev = Reactor::CreateSpEvent<IntEvent>();
+  outstanding_requests_[to_string(config_no)] = ev;
+  ev->Wait(SM_TIMEOUT);
+
+  if (ev->status_ == Event::TIMEOUT) {
+    outstanding_requests_.erase(to_string(config_no));
+    *ret = KV_TIMEOUT;
+    defer->reply();
+    return;
+  }
+
+  outstanding_requests_.erase(to_string(config_no));
+  *ret = KV_SUCCESS;
   defer->reply();
 }
 void ShardMasterServiceImpl::Query(const int32_t& config_no, uint32_t* ret, ShardConfig* config, rrr::DeferredReply* defer) {
   // your code here
+  if (config_no == -1 || config_no >= configs_.size()) {    
+    *config = configs_.rbegin()->second;
+    *ret = KV_SUCCESS;
+    defer->reply();
+    return;
+  }
+  auto it = configs_.find(config_no);
+  if (it != configs_.end()) {
+    *config = it->second;
+    *ret = KV_SUCCESS;
+    defer->reply();
+    return;
+  }
+  *ret = KV_TIMEOUT;
   defer->reply();
 }
 
 void ShardMasterServiceImpl::OnNextCommand(Marshallable& m) {
   // your code here
+  auto v = (MultiStringMarshallable*)(&m);
+  if (v->data_[0]=="config") {
+    ShardConfig config;
+    config.Load(v->data_[1]);
+    configs_[config.number] = config;
+    // Log_debug("config %d", config.number);
+    if(outstanding_requests_.find(to_string(config.number)) != outstanding_requests_.end()){
+      outstanding_requests_[to_string(config.number)]->Set(1);
+    }
+    // Log Config
+    // for (auto& gid_server_pair : config.group_servers_map_) {
+    //   uint32_t gid = gid_server_pair.first;
+    //   Log_debug("gid %u", gid);
+    //   for (auto& server : gid_server_pair.second) {
+    //     Log_debug("server %u", server);
+    //   }
+    // }
+    // for (auto& shard_gid_pair : config.shard_group_map_) {
+    //   Log_debug("shard %lu gid %u", shard_gid_pair.first, shard_gid_pair.second);
+    // }
+  }
 }
 
 // do not change anything below

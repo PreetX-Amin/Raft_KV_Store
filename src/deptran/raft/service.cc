@@ -129,10 +129,10 @@ void RaftServiceImpl::HandleAppendEntries(const uint64_t& term,
       if (svr_->commit_index_>svr_->last_applied_) {
         auto old_last_applied = svr_->last_applied_;
         // svr_->last_applied_ = svr_->commit_index_;
-        Log_debug("last_applied: %lu", svr_->last_applied_);
+        // Log_debug("last_applied: %lu", svr_->last_applied_);
         for (int i=old_last_applied-svr_->ss_index_; i<svr_->commit_index_-svr_->ss_index_; i++) {
           if(svr_->shutdown_) break;
-          Log_debug("apply log %lu", i+svr_->ss_index_);
+          // Log_debug("apply log %lu", i+svr_->ss_index_);
           // if (svr_->log_[i].sp_data_->kind_ == MarshallDeputy::CMD_NOOP) continue;
           svr_->last_applied_++;
           svr_->app_next_(*svr_->log_[i].sp_data_);

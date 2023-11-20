@@ -6,13 +6,25 @@
 
 
 
-class ShardConfig {
+class ShardConfig { 
+//  friend class boost::serialization::access;
  public:
   int32_t number{0};
   map<uint32_t, uint32_t> shard_group_map_{{1,0},{2,0},{3,0},{4,0},{5,0},{6,0},{7,0},{8,0},{9,0},{10,0}};
   map<uint32_t, vector<uint32_t>> group_servers_map_{};
   // Lab Shard: you can add functions to this class but do not add/remove member variables
+  string Save();
+  void Load(const string& s);
+
+  template <typename Archive>
+  void serialize(Archive& ar, const unsigned int version)
+  {
+    ar & number;
+    ar & shard_group_map_;
+    ar & group_servers_map_;
+  }
 };
+
 
 inline Marshal& operator>>(Marshal& m, ShardConfig& rhs) {
   m >> rhs.number >> rhs.shard_group_map_ >> rhs.group_servers_map_;
@@ -36,7 +48,9 @@ class ShardMasterServiceImpl : public ShardMasterService {
   shared_ptr<TxLogServer> sp_log_svr_{}; 
   const uint64_t SM_TIMEOUT = 10000000; // 10s
   map<uint32_t, ShardConfig> configs_{};   
-  // add your own variables here if needed 
+  // add your own variables here if needed
+  map<string, shared_ptr<IntEvent>> outstanding_requests_{};
+  uint32_t config_number_{0};
 
   // add your own functions here if needed  
 
@@ -46,7 +60,7 @@ class ShardMasterServiceImpl : public ShardMasterService {
     verify(p != nullptr);
     return *p;
   }
-  ShardMasterServiceImpl() {}
+  ShardMasterServiceImpl() {configs_[0] = ShardConfig();}
   virtual void Join(const std::map<uint32_t, std::vector<uint32_t>>& gid_server_map, uint32_t* ret, rrr::DeferredReply* defer) override;
   virtual void Leave(const std::vector<uint32_t>& gids, uint32_t* ret, rrr::DeferredReply* defer) override;
   virtual void Move(const int32_t& shard, const uint32_t& gid, uint32_t* ret, rrr::DeferredReply* defer) override;

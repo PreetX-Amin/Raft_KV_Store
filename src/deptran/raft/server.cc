@@ -87,6 +87,7 @@ RaftServer::RaftServer(Frame * frame, shared_ptr<Persister> persister_) {
   last_applied_ = 0;
   ss_term_ = 0;
   ss_index_ = 0;
+  // partition_id_ = 0;
 
   if (persister->RaftStateSize()!=-1) {
     this->ReadPersist();
@@ -123,6 +124,7 @@ void RaftServer::Setup() {
   // SyncRpcExample();
   std::lock_guard<std::recursive_mutex> lock(mtx_);
   // Log_info("RaftServer::RaftServer()");
+  Log_debug("partition_id: %lu, site_id: %lu", partition_id_, site_id_);
 
   Coroutine::CreateRun([this](){
     /*Emplement election timeout*/
@@ -143,20 +145,20 @@ void RaftServer::Setup() {
       }
       /*Start election only if not recieved any message from leader*/
       if (!this->recieved_rcp_) {
-        // if(this->loc_id_!=0) continue;
-        // Log_info("%d start election", this->loc_id_);
+        // if(this->site_id_!=0) continue;
+        // Log_info("%d start election", this->site_id_);
         if(this->RequestVote() && !this->recieved_rcp_) {
           this->is_leader_ = true;
           this->next_index_.clear();
           this->match_index_.clear();
-          for (auto p : this->commo()->rpc_par_proxies_[0]) {
-            if (p.first == this->loc_id_) {
+          for (auto p : this->commo()->rpc_par_proxies_[this->partition_id_]) {
+            if (p.first == this->site_id_) {
               continue;
             }
             this->next_index_[p.first] = this->log_.size()+1;
             this->match_index_[p.first] = 0;
           }
-          Log_debug("%d become leader", this->loc_id_);
+          Log_debug("%d become leader", this->site_id_);
         }
       } else {
         this->recieved_rcp_ = false;
@@ -246,9 +248,9 @@ void RaftServer::SaveStateAndSnapshot(vector<string> keys, vector<string> values
   Log_debug("save snapshot: ss_index: %lu, ss_term: %lu", this->ss_index_, this->ss_term_);
   this->Persist();
 
-  auto proxies = commo()->rpc_par_proxies_[0];
+  auto proxies = commo()->rpc_par_proxies_[partition_id_];
   for (auto p : proxies) {
-    if (p.first == loc_id_) {
+    if (p.first == site_id_) {
       continue;
     }
     uint64_t site_id = p.first;
@@ -257,7 +259,7 @@ void RaftServer::SaveStateAndSnapshot(vector<string> keys, vector<string> values
       auto snapshot = MarshallDeputy(ss);
       uint64_t term = this->term_;
       bool_t success = false;
-      commo()->SendInstallSnapshot(0, site_id, this->term_, this->ss_index_, this->ss_term_, snapshot, term, success);
+      commo()->SendInstallSnapshot(partition_id_, site_id, this->term_, this->ss_index_, this->ss_term_, snapshot, term, success);
       Coroutine::Sleep(HEARTBEAT_INTERVAL);
       if (term > term_) {
         this->term_ = term;
@@ -303,9 +305,9 @@ void RaftServer::AppendEntries() {
   /* Your code here. This function can be called from another OS thread. */
   // std::lock_guard<std::recursive_mutex> lock(mtx_);
   // Log_info("log size: %lu", this->log_->size());
-  auto proxies = commo()->rpc_par_proxies_[0];
+  auto proxies = commo()->rpc_par_proxies_[partition_id_];
   for (auto p : proxies) {
-    if (p.first == loc_id_) {
+    if (p.first == site_id_) {
       continue;
     }
 
@@ -320,7 +322,7 @@ void RaftServer::AppendEntries() {
       bool_t success = false;
       if (prevLogIndex == this->log_.size()+this->ss_index_) {
         // Log_debug("send an rpc: heartbeat");
-        commo()->SendAppendEntries(0, site_id, term_, prevLogIndex, prevLogTerm, vector<MarshallDeputy>(), vector<uint64_t>(), leaderCommit, term, success);
+        commo()->SendAppendEntries(partition_id_, site_id, term_, prevLogIndex, prevLogTerm, vector<MarshallDeputy>(), vector<uint64_t>(), leaderCommit, term, success);
         Coroutine::Sleep(HEARTBEAT_INTERVAL);
         if (term > term_) {
           this->term_ = term;
@@ -336,7 +338,7 @@ void RaftServer::AppendEntries() {
         auto ss = this->persister->ReadSnapshot();
 
         auto snapshot = MarshallDeputy(ss);
-        commo()->SendInstallSnapshot(0, site_id, this->term_, this->ss_index_, this->ss_term_, snapshot, term, success);
+        commo()->SendInstallSnapshot(partition_id_, site_id, this->term_, this->ss_index_, this->ss_term_, snapshot, term, success);
         Coroutine::Sleep(HEARTBEAT_INTERVAL);
         if (term > term_) {
           this->term_ = term;
@@ -356,7 +358,7 @@ void RaftServer::AppendEntries() {
       // }
       vector<uint64_t> entry_terms = vector<uint64_t>(this->log_terms_.begin()+prevLogIndex-this->ss_index_, this->log_terms_.end());
       // Log_debug("send an rpc: append entries");
-      commo()->SendAppendEntries(0, site_id, term_, prevLogIndex, prevLogTerm, entries, entry_terms, leaderCommit, term, success);
+      commo()->SendAppendEntries(partition_id_, site_id, term_, prevLogIndex, prevLogTerm, entries, entry_terms, leaderCommit, term, success);
       Coroutine::Sleep(HEARTBEAT_INTERVAL);
       if (term > term_) {
         this->term_ = term;
@@ -379,7 +381,7 @@ void RaftServer::AppendEntries() {
   for (int N=this->commit_index_+1; N<=this->log_.size()+this->ss_index_; N++) {
     int count = 0;
     for (auto p : proxies) {
-      if (p.first == loc_id_) {
+      if (p.first == site_id_) {
         continue;
       }
       if (this->match_index_[p.first] >= N) {
@@ -415,10 +417,10 @@ bool RaftServer::RequestVote() {
   // Log_info("RequestVote");
   uint64_t lastLogIndex = this->log_.size() + this->ss_index_;
   uint64_t lastLogTerm = (!this->log_.empty())?this->log_terms_.back():this->ss_term_;
-  uint64_t candidateId = loc_id_;
+  uint64_t candidateId = site_id_;
   uint64_t vote_count = 0;
-  auto proxies = commo()->rpc_par_proxies_[0];
 
+  auto proxies = commo()->rpc_par_proxies_[partition_id_];
   for (int i = 0; i < proxies.size(); i++) {
     auto p = proxies[i];
     if (p.first == candidateId) {
@@ -430,7 +432,7 @@ bool RaftServer::RequestVote() {
       bool_t vote_granted = false;
       bool_t success = false;
       // Log_info("send an rpc: request vote to site %lu", site_id);
-      commo()->SendDryRun(0, site_id, this->term_+1, lastLogIndex, lastLogTerm, vote_granted, success);
+      commo()->SendDryRun(partition_id_, site_id, this->term_+1, lastLogIndex, lastLogTerm, vote_granted, success);
       Coroutine::Sleep(HEARTBEAT_INTERVAL);
       if (vote_granted) {
         vote_count++;
@@ -460,7 +462,7 @@ bool RaftServer::RequestVote() {
       bool_t vote_granted = false;
       bool_t success = false;
       // Log_info("send an rpc: request vote to site %lu", site_id);
-      commo()->SendRequestVote(0, site_id, this->term_, candidateId, lastLogIndex, lastLogTerm, vote_granted, success);
+      commo()->SendRequestVote(partition_id_, site_id, this->term_, candidateId, lastLogIndex, lastLogTerm, vote_granted, success);
       Coroutine::Sleep(3*HEARTBEAT_INTERVAL);
       if (vote_granted) {
         vote_count++;

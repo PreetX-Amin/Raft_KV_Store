@@ -6,6 +6,7 @@
 #include "../deptran/communicator.h"
 #include "../deptran/raft/server.h"
 #include "../kv/server.h"
+#include "../shardmaster/service.h"
 
 namespace janus {
 class RaftServer;
@@ -19,6 +20,7 @@ class ShardKvServer {
   uint32_t cli_cnt_ = 0;
   map<string, shared_ptr<IntEvent>> outstanding_requests_{};
   map<string, string> kv_store_;
+  ShardConfig shard_config_;
 
   RaftServer& GetRaftServer() {
     auto p = dynamic_pointer_cast<RaftServer>(sp_log_svr_);
