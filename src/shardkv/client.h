@@ -15,6 +15,11 @@ class ShardKvClient {
   int shard_group_ = 0;
   uint32_t cli_id_{UINT32_MAX};
   uint64_t counter_{0};
+  map<uint64_t, vector<pair<string, string>>> tx_id_map_;
+  map<uint64_t, vector<pair<string, uint64_t>>> tx_id_op_id;
+  map<uint64_t, vector<pair<string, string>>> tx_id_map_read_;
+  uint64_t tx_id_counter_{0};
+  bool_t tx_lock_{false};
 
   ShardKvProxy& Proxy(siteid_t site_id);
   ShardMasterProxy& MasterProxy(siteid_t site_id);

@@ -50,7 +50,6 @@ int ShardKvClient::Put(const string& k, const string& v) {
   });
 }
 
-
 int ShardKvClient::Append(const string& k, const string& v) {
   uint64_t shard =  Key2Shard(k);
   shard_group_= GetShardGroup(shard);
@@ -88,26 +87,156 @@ int ShardKvClient::GetShardGroup(uint64_t shard) {
 
 uint64_t ShardKvClient::TxBegin() {
   // Insert your code
-  return 0;
+  tx_id_counter_++;
+  return tx_id_counter_;
 }
 
 int ShardKvClient::TxPut(const uint64_t tx_id, const string& k, const string& v) {
   // Insert your code
+  Log_debug("put tx_id %lu, k %s, v %s", tx_id, k.c_str(), v.c_str());
+  tx_id_map_[tx_id].push_back(make_pair(k, v));
+  tx_id_op_id[tx_id].push_back(make_pair(k, GetNextOpId()));
   return KV_SUCCESS;
 }
 
 int ShardKvClient::TxGet(const uint64_t tx_id, const string& k, string* v) {
   // Insert your code
-  return KV_SUCCESS;
+  Log_debug("get tx_id %lu, k %s", tx_id, k.c_str());
+  vector<pair<string, string>> tx = tx_id_map_[tx_id];
+  for (auto p : tx) {
+    if (p.first == k) {
+      *v = p.second;
+      tx_id_map_[tx_id].push_back(make_pair(k, ""));
+      tx_id_op_id[tx_id].push_back(make_pair(k, GetNextOpId()));
+      return KV_SUCCESS;
+    }
+  }
+  uint64_t shard =  Key2Shard(k);
+  shard_group_= GetShardGroup(shard);
+  auto ret = Op([&](uint32_t* r)->int{
+    return Proxy(shard_group_+leader_idx_).UnsafeGet(k, r, v);
+  });
+  if (ret == KV_SUCCESS) {
+    tx_id_map_[tx_id].push_back(make_pair(k, ""));
+    tx_id_map_read_[tx_id].push_back(make_pair(k, *v));
+    tx_id_op_id[tx_id].push_back(make_pair(k, GetNextOpId()));
+    return KV_SUCCESS;
+  }
+  return ret;
 }
 
 int ShardKvClient::TxCommit(const uint64_t tx_id) {
   // Insert your code
+  Log_debug("commit tx_id %lu", tx_id);
+  if (tx_id_map_.find(tx_id) != tx_id_map_.end()) {
+    if (tx_lock_ == true) {
+      tx_id_map_.erase(tx_id);
+      tx_id_op_id.erase(tx_id);
+      tx_id_map_read_.erase(tx_id);
+      return TX_ABORTED;
+    }
+    tx_lock_ = true;
+    // Shard the transaction
+    vector<pair<string, string>> tx = tx_id_map_[tx_id];
+    map<int, vector<pair<string, string>>> shard_map;
+    for (auto p : tx) {
+      uint64_t shard = Key2Shard(p.first);
+      shard_map[GetShardGroup(shard)].push_back(p);
+    }
+
+    vector<pair<string, string>> tx_read = tx_id_map_read_[tx_id];
+    map<int, vector<pair<string, string>>> shard_map_read;
+    for (auto p : tx_read) {
+      uint64_t shard = Key2Shard(p.first);
+      shard_map_read[GetShardGroup(shard)].push_back(p);
+    }
+
+    vector<pair<string, uint64_t>> op_ids = tx_id_op_id[tx_id];
+    map<int, vector<pair<string, uint64_t>>> shard_map_op_id;
+    for (auto p : op_ids) {
+      uint64_t shard = Key2Shard(p.first);
+      shard_map_op_id[GetShardGroup(shard)].push_back(p);
+    }
+
+    // Prepare all shard leaders
+    int abort = 0;
+    for (auto p : shard_map) {
+      vector<string> keys;
+      vector<string> read_keys;
+      vector<string> vals;
+      for (auto q : p.second) {
+        keys.push_back(q.first);
+      }
+      for (auto q : shard_map_read[p.first]) {
+        read_keys.push_back(q.first);
+        vals.push_back(q.second);
+      }
+      auto ret = Op([&](uint32_t* r)->int{
+        return Proxy(p.first+leader_idx_).Prepare(tx_id, keys, read_keys, vals, r);
+      });
+
+      if (ret == KV_SUCCESS) {
+        continue;
+      } else {
+        abort = 1;
+      }
+    }
+    if (abort == 1) {
+      for (auto p : shard_map) {
+        vector<string> keys;
+        for (auto q : p.second) {
+          keys.push_back(q.first);
+        }
+        auto ret = Op([&](uint32_t* r)->int{
+          return Proxy(p.first+leader_idx_).Abort(tx_id, keys, r);
+        });
+      }
+      tx_id_map_.erase(tx_id);
+      tx_id_op_id.erase(tx_id);
+      tx_id_map_read_.erase(tx_id);
+      tx_lock_ = false;
+      return TX_ABORTED;
+    }
+
+    // Commit all shard leaders
+    for (auto p : shard_map) {
+      vector<uint64_t> op_ids;
+      vector<string> keys;
+      vector<string> vals;
+      for (auto q : p.second) {
+        keys.push_back(q.first);
+        vals.push_back(q.second);
+        Log_debug("commit tx_id %lu, shard %d, k %s, v %s", tx_id, p.first, q.first.c_str(), q.second.c_str());
+      }
+      for (auto q : shard_map_op_id[p.first]) {
+        op_ids.push_back(q.second);
+      }
+      auto ret = Op([&](uint32_t* r)->int{
+        return Proxy(p.first+leader_idx_).Commit(tx_id, op_ids, keys, vals, r);
+      });
+      verify(ret == KV_SUCCESS);
+    }
+
+    tx_id_map_.erase(tx_id);
+    tx_id_op_id.erase(tx_id);
+    tx_id_map_read_.erase(tx_id);
+    tx_lock_ = false;
+    return TX_COMMITTED;
+  }
   return TX_NOTFOUND;
 }
 
 int ShardKvClient::TxAbort(const uint64_t tx_id) {
   // Insert your code
+  Log_debug("abort tx_id %lu", tx_id);
+  if (tx_id_map_read_.find(tx_id) != tx_id_map_read_.end()) {
+    tx_id_map_read_.erase(tx_id);
+  }
+  if (tx_id_map_.find(tx_id) != tx_id_map_.end()) {
+    tx_id_map_.erase(tx_id);
+    tx_id_op_id.erase(tx_id);
+    return TX_ABORTED;
+  }
   return TX_NOTFOUND;
 }
 

@@ -35,6 +35,29 @@ class ShardKvServiceImpl : public ShardKvService {
            string* v,
            rrr::DeferredReply* defer) override;
 
+  void Prepare(const uint64_t& tx_id,
+               const vector<string>& keys,
+               const vector<string>& read_keys,
+               const vector<string>& vals,
+               uint32_t* ret,
+               rrr::DeferredReply* defer) override;
+
+  void Abort(const uint64_t& tx_id,
+             const vector<string>& keys,
+             uint32_t* ret,
+             rrr::DeferredReply* defer) override;
+
+  void Commit(const uint64_t& tx_id,
+              const vector<uint64_t>& op_ids,
+              const vector<string>& keys,
+              const vector<string>& vals,
+              uint32_t* ret,
+              rrr::DeferredReply* defer) override;
+
+  void UnsafeGet(const string& k,
+                 uint32_t* ret,
+                 string* v,
+                 rrr::DeferredReply* defer) override;
 };
 
 } // namespace janus

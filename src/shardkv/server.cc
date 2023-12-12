@@ -21,6 +21,9 @@ int ShardKvServer::Put(const uint64_t& oid,
                   const string& k,
                   const string& v) {
   // lab_shard: fill in your code
+  if (kv_store_locks_.find(k) != kv_store_locks_.end() && kv_store_locks_[k] == true) {
+    return TX_ABORTED;
+  }
   bool is_leader;
   uint64_t term, index;
 
@@ -96,6 +99,9 @@ int ShardKvServer::Get(const uint64_t& oid,
                   const string& k,
                   string* v) {
   // lab_shard: fill in your code
+  if (kv_store_locks_.find(k) != kv_store_locks_.end() && kv_store_locks_[k] == true) {
+    return TX_ABORTED;
+  }
   bool is_leader;
   uint64_t term, index;
 
@@ -128,6 +134,93 @@ int ShardKvServer::Get(const uint64_t& oid,
     *v = "";
   }
   Log_debug("get %s: %s", k.c_str(), v->c_str());
+  return KV_SUCCESS;
+}
+
+int ShardKvServer::UnsafeGet(const string& k, string* v) {
+  // lab_shard: fill in your code
+  bool is_leader;
+  uint64_t term;
+  GetRaftServer().GetState(&is_leader, &term);
+  if (!is_leader) {
+    return KV_NOTLEADER;
+  }
+
+  if (kv_store_.find(k) != kv_store_.end()) {
+    *v = kv_store_[k];
+  } else {
+    *v = "";
+  }
+  return KV_SUCCESS;
+}
+
+int ShardKvServer::Prepare(const uint64_t& tx_id,
+                      const vector<string>& keys,
+                      const vector<string>& read_keys,
+                      const vector<string>& vals) {
+  // lab_shard: fill in your code
+  bool is_leader;
+  uint64_t term;
+  GetRaftServer().GetState(&is_leader, &term);
+  if (!is_leader) {
+    return KV_NOTLEADER;
+  }
+  Log_debug("prepare %lu", tx_id);
+  for (int i = 0; i < read_keys.size(); i++) {
+    if (kv_store_[read_keys[i]] != vals[i]) {
+      return TX_ABORTED;
+    }
+  }
+  for (int i = 0; i < keys.size(); i++) {
+    if (kv_store_locks_.find(keys[i]) != kv_store_locks_.end() && kv_store_locks_[keys[i]] == true) {
+      return TX_ABORTED;
+    }
+  }
+  for (int i = 0; i < keys.size(); i++) {
+    kv_store_locks_[keys[i]] = true;
+  }
+  return KV_SUCCESS;
+}
+
+int ShardKvServer::Abort(const uint64_t& tx_id,
+                    const vector<string>& keys) {
+  // lab_shard: fill in your code
+  bool is_leader;
+  uint64_t term;
+  GetRaftServer().GetState(&is_leader, &term);
+  if (!is_leader) {
+    return KV_NOTLEADER;
+  }
+  Log_debug("abort %lu", tx_id);
+  for (int i = 0; i < keys.size(); i++) {
+    kv_store_locks_[keys[i]] = false;
+  }
+  return KV_SUCCESS;
+}
+
+int ShardKvServer::Commit(const uint64_t& tx_id,
+                     const vector<uint64_t>& op_ids,
+                     const vector<string>& keys,
+                     const vector<string>& vals) {
+  // lab_shard: fill in your code
+  bool is_leader;
+  uint64_t term;
+  GetRaftServer().GetState(&is_leader, &term);
+  if (!is_leader) {
+    return KV_NOTLEADER;
+  }
+  Log_debug("commit %lu", tx_id);
+  int ret;
+  for (int i = 0; i < keys.size(); i++) {
+    kv_store_locks_[keys[i]] = false;
+    if (vals[i] == "") {
+      string v;
+      ret = Get(op_ids[i], keys[i], &v);
+    } else {
+      ret = Put(op_ids[i], keys[i], vals[i]);
+    }
+    verify(ret == KV_SUCCESS);
+  }
   return KV_SUCCESS;
 }
 

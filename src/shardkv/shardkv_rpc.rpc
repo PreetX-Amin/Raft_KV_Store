@@ -4,4 +4,8 @@ abstract service ShardKv {
   defer Put(uint64_t op_id, string key, string value | uint32_t ret);
   defer Append(uint64_t op_id, string key, string value | uint32_t ret);
   defer Get(uint64_t op_id, string key | uint32_t ret, string value);
+  defer Prepare(uint64_t tx_id, vector<string> keys, vector<string> read_keys, vector<string> values | uint32_t ret);
+  defer Abort(uint64_t tx_id, vector<string> keys | uint32_t ret);
+  defer Commit(uint64_t tx_id, vector<uint64_t> op_ids, vector<string> keys, vector<string> values | uint32_t ret);
+  defer UnsafeGet(string key | uint32_t ret, string value);
 }
