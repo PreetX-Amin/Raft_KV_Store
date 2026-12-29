@@ -37,6 +37,7 @@ GPATH
 /.clang-format
 *.so
 .vscode
+.run/
 cpu*
 profile-results/
 *.json
